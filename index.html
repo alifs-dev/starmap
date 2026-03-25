@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carte Céleste — Hipparcos</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap');
+:root{
+  --sky:#020813;--deep:#050e1f;--gold:#c8a96e;--gold-dim:#7a6340;
+  --silver:#a8c4e0;--silver-dim:#4a6880;--accent:#4fc3f7;
+  --text:#d4e8ff;--muted:#5a7a9a;
+  --panel:rgba(5,14,31,0.93);--border:rgba(100,160,220,0.15);
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--sky);color:var(--text);font-family:'Crimson Text',serif;overflow:hidden;height:100vh;width:100vw;}
+canvas{position:absolute;top:0;left:0;width:100%;height:100%;cursor:crosshair;}
+
+/* ── LOADING SCREEN ── */
+#loadScreen{
+  position:fixed;inset:0;z-index:200;background:rgba(2,8,19,0.98);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
+}
+#loadScreen h2{font-family:'Cinzel',serif;font-size:1.5rem;color:var(--gold);letter-spacing:0.2em;text-shadow:0 0 30px rgba(200,169,110,0.4);}
+#loadScreen .ls-sub{font-size:0.78rem;color:var(--muted);letter-spacing:0.2em;text-transform:uppercase;margin-top:-12px;}
+#dropZone{
+  border:2px dashed var(--border);border-radius:14px;
+  padding:26px 44px;text-align:center;cursor:pointer;
+  color:var(--silver-dim);font-size:0.85rem;line-height:1.9;min-width:380px;
+  transition:all 0.2s;background:rgba(79,195,247,0.02);
+}
+#dropZone:hover,#dropZone.drag{border-color:var(--accent);color:var(--accent);background:rgba(79,195,247,0.06);box-shadow:0 0 20px rgba(79,195,247,0.12);}
+#dropZone .di{font-size:2rem;margin-bottom:6px;display:block;}
+#dropZone strong{color:var(--silver);}
+#loadProgress{width:300px;height:3px;background:rgba(255,255,255,0.07);border-radius:2px;overflow:hidden;}
+#loadBar{height:100%;width:0;background:linear-gradient(to right,var(--accent),var(--gold));border-radius:2px;transition:width 0.3s;}
+#loadMsg{font-family:'Cinzel',serif;font-size:0.68rem;color:var(--muted);letter-spacing:0.1em;min-height:20px;text-align:center;max-width:440px;}
+.load-links{font-size:0.8rem;color:var(--silver-dim);text-align:center;line-height:2.2;max-width:460px;}
+.load-links a{color:var(--accent);text-decoration:none;}
+.load-links a:hover{text-decoration:underline;}
+#demoBtn{
+  font-family:'Cinzel',serif;font-size:0.62rem;letter-spacing:0.15em;
+  padding:8px 22px;border-radius:9px;border:1px solid var(--border);
+  cursor:pointer;color:var(--muted);background:transparent;transition:all 0.2s;
+}
+#demoBtn:hover{color:var(--gold);border-color:var(--gold-dim);}
+#fileInput{display:none;}
+
+/* ── HEADER ── */
+header{position:absolute;top:0;left:0;right:0;padding:16px 28px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(to bottom,rgba(2,8,19,0.95),transparent);z-index:10;pointer-events:none;}
+h1{font-family:'Cinzel',serif;font-size:1.25rem;font-weight:600;letter-spacing:0.18em;color:var(--gold);text-shadow:0 0 20px rgba(200,169,110,0.4);}
+.subtitle{font-size:0.75rem;color:var(--muted);letter-spacing:0.22em;text-transform:uppercase;margin-top:2px;}
+.stats{font-size:0.75rem;color:var(--silver-dim);letter-spacing:0.08em;text-align:right;}
+.stats span{color:var(--silver);}
+
+/* ── MODE SWITCHER ── */
+#modeSwitcher{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:rgba(2,8,19,0.88);border:1px solid var(--border);border-radius:12px;padding:4px;z-index:20;backdrop-filter:blur(10px);}
+.mode-btn{font-family:'Cinzel',serif;font-size:0.68rem;letter-spacing:0.14em;padding:7px 18px;border-radius:8px;border:none;cursor:pointer;transition:all 0.25s;color:var(--muted);background:transparent;}
+.mode-btn.active{background:var(--deep);color:var(--gold);box-shadow:0 0 12px rgba(200,169,110,0.2);border:1px solid var(--gold-dim);}
+.mode-btn:hover:not(.active){color:var(--silver);}
+
+/* ── INFO PANELS ── */
+.info-panel{position:absolute;top:90px;left:28px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;z-index:10;display:none;backdrop-filter:blur(8px);font-size:0.74rem;color:var(--muted);}
+.info-panel.visible{display:block;}
+.info-panel strong{font-family:'Cinzel',serif;color:var(--gold);font-size:0.68rem;letter-spacing:0.1em;display:block;margin-bottom:6px;}
+.info-panel .pi-row{display:flex;justify-content:space-between;gap:18px;margin-top:3px;}
+.info-panel .pi-val{color:var(--silver);}
+
+/* ── CONTROLS ── */
+#controls{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:14px 22px;z-index:10;backdrop-filter:blur(12px);box-shadow:0 8px 40px rgba(0,0,0,0.6),inset 0 1px 0 rgba(255,255,255,0.05);}
+.controls-row{display:flex;align-items:center;gap:18px;flex-wrap:wrap;justify-content:center;}
+.control-group{display:flex;flex-direction:column;gap:5px;}
+.control-label{font-family:'Cinzel',serif;font-size:0.6rem;letter-spacing:0.18em;color:var(--gold-dim);text-transform:uppercase;}
+.slider-wrap{display:flex;align-items:center;gap:8px;}
+input[type=range]{-webkit-appearance:none;width:110px;height:3px;background:linear-gradient(to right,var(--accent) var(--pct,50%),var(--silver-dim) var(--pct,50%));border-radius:2px;outline:none;cursor:pointer;}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px rgba(200,169,110,0.6);cursor:pointer;transition:transform 0.15s;}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.3);}
+.slider-val{font-family:'Cinzel',serif;font-size:0.78rem;color:var(--accent);min-width:32px;text-align:center;}
+.divider{width:1px;height:38px;background:var(--border);}
+.check-group{display:flex;flex-direction:column;gap:6px;}
+.check-item{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:0.8rem;color:var(--text);user-select:none;}
+.check-item input[type=checkbox]{display:none;}
+.check-box{width:13px;height:13px;border:1px solid var(--silver-dim);border-radius:3px;display:flex;align-items:center;justify-content:center;transition:all 0.2s;flex-shrink:0;}
+.check-item input:checked+.check-box{background:var(--accent);border-color:var(--accent);box-shadow:0 0 8px rgba(79,195,247,0.4);}
+.check-box::after{content:'✓';font-size:8px;color:var(--sky);opacity:0;transition:opacity 0.15s;}
+.check-item input:checked+.check-box::after{opacity:1;}
+.pole-btn{font-family:'Cinzel',serif;font-size:0.62rem;padding:5px 12px;border-radius:7px;border:1px solid var(--border);cursor:pointer;transition:all 0.2s;color:var(--muted);background:transparent;}
+.pole-btn.active{background:var(--deep);color:var(--gold);border-color:var(--gold-dim);}
+.pole-btn:hover:not(.active){color:var(--silver);}
+
+/* ── TOOLTIP ── */
+#tooltip{position:absolute;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:0.8rem;color:var(--text);pointer-events:none;z-index:20;display:none;backdrop-filter:blur(8px);box-shadow:0 4px 20px rgba(0,0,0,0.5);max-width:220px;}
+#tooltip .star-name{font-family:'Cinzel',serif;font-size:0.88rem;color:var(--gold);margin-bottom:4px;}
+#tooltip .star-info{color:var(--muted);font-size:0.73rem;margin-top:2px;}
+#tooltip .star-info span{color:var(--silver);}
+
+/* ── LEGEND ── */
+#legend{position:absolute;top:90px;right:28px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:11px 14px;z-index:10;backdrop-filter:blur(8px);}
+.legend-title{font-family:'Cinzel',serif;font-size:0.58rem;letter-spacing:0.2em;color:var(--gold-dim);text-transform:uppercase;margin-bottom:8px;}
+.legend-row{display:flex;align-items:center;gap:9px;margin-bottom:6px;}
+.legend-star{border-radius:50%;background:white;flex-shrink:0;}
+.legend-label{font-size:0.72rem;color:var(--muted);}
+
+/* ── HINT ── */
+#hint{position:absolute;bottom:120px;left:28px;font-size:0.7rem;color:var(--muted);z-index:10;pointer-events:none;letter-spacing:0.04em;}
+#hint div{margin-bottom:3px;}
+#hint span{color:var(--silver-dim);}
+
+/* ── MAG FILTER PANEL ── */
+#magFilterPanel{
+  position:absolute;top:90px;left:50%;transform:translateX(-50%);
+  background:var(--panel);border:1px solid var(--border);border-radius:12px;
+  padding:12px 16px;z-index:15;backdrop-filter:blur(10px);
+  box-shadow:0 6px 30px rgba(0,0,0,0.5);min-width:340px;display:none;
+}
+#magFilterPanel .fp-title{font-family:'Cinzel',serif;font-size:0.65rem;letter-spacing:0.18em;color:var(--gold);text-transform:uppercase;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;}
+#magFilterPanel .fp-title span{color:var(--muted);font-size:0.6rem;letter-spacing:0.1em;}
+.mag-bands{display:flex;flex-direction:column;gap:5px;}
+.mag-band{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:7px;cursor:pointer;transition:background 0.15s;user-select:none;}
+.mag-band:hover{background:rgba(79,195,247,0.06);}
+.mag-band input[type=checkbox]{display:none;}
+.mag-band .mchk{width:13px;height:13px;border:1px solid var(--silver-dim);border-radius:3px;display:flex;align-items:center;justify-content:center;transition:all 0.18s;flex-shrink:0;}
+.mag-band input:checked+.mchk{border-color:var(--accent);box-shadow:0 0 7px rgba(79,195,247,0.4);}
+.mchk::after{content:'✓';font-size:8px;color:var(--sky);opacity:0;transition:opacity 0.12s;}
+.mag-band input:checked+.mchk::after{opacity:1;}
+.mag-band .band-star{border-radius:50%;background:#fff;flex-shrink:0;}
+.mag-band .band-label{font-size:0.8rem;color:var(--text);flex:1;}
+.mag-band .band-count{font-family:'Cinzel',serif;font-size:0.65rem;color:var(--muted);min-width:40px;text-align:right;}
+.mag-band[data-band="0"] input:checked+.mchk{background:#8fb4ff;}
+.mag-band[data-band="1"] input:checked+.mchk{background:#c8d8ff;}
+.mag-band[data-band="2"] input:checked+.mchk{background:#fff5e0;}
+.mag-band[data-band="3"] input:checked+.mchk{background:#ffd890;}
+.mag-band[data-band="4"] input:checked+.mchk{background:#ffaa60;}
+.mag-band[data-band="5"] input:checked+.mchk{background:#e08060;}
+.mag-band[data-band="6"] input:checked+.mchk{background:#a06050;}
+.mag-band[data-band="7"] input:checked+.mchk{background:#6a4840;}
+.fp-actions{display:flex;gap:8px;margin-top:10px;}
+.fp-act-btn{flex:1;font-family:'Cinzel',serif;font-size:0.6rem;letter-spacing:0.12em;padding:5px 0;border-radius:7px;border:1px solid var(--border);cursor:pointer;color:var(--muted);background:transparent;transition:all 0.2s;}
+.fp-act-btn:hover{color:var(--accent);border-color:var(--accent);}
+
+/* ── IMPORT BUTTON ── */
+#importBtn{position:absolute;top:18px;right:170px;z-index:15;padding:6px 14px;font-family:'Cinzel',serif;font-size:0.6rem;letter-spacing:0.12em;border:1px solid var(--border);border-radius:8px;cursor:pointer;color:var(--muted);background:var(--panel);backdrop-filter:blur(8px);transition:all 0.2s;}
+#importBtn:hover{color:var(--gold);border-color:var(--gold-dim);}
+</style>
+</head>
+<body>
+
+<!-- LOADING SCREEN -->
+<div id="loadScreen">
+  <h2>CARTE CÉLESTE</h2>
+  <div class="ls-sub">Catalogue Hipparcos · données réelles</div>
+  <div id="dropZone" onclick="document.getElementById('fileInput').click()">
+    <span class="di">🌌</span>
+    <strong>Glisser-déposer votre fichier CSV ici</strong><br>
+    ou cliquer pour sélectionner<br>
+    <span style="font-size:0.75rem;color:var(--muted);">Format : HYG v3 (hyg.csv)</span>
+  </div>
+  <input type="file" id="fileInput" accept=".csv,.txt">
+  <div class="load-links">
+    <strong style="color:var(--silver-dim);font-size:0.7rem;letter-spacing:0.1em;">TÉLÉCHARGER LE CATALOGUE :</strong><br>
+    <a href="https://github.com/astronexus/HYG-Database/raw/master/hyg/v3/hyg.csv" target="_blank">⬇ HYG v3 complet (119 614 étoiles · ~14 Mo)</a><br>
+    <span style="font-size:0.7rem;">Données Hipparcos ESA + Yale Bright Star + Gliese · CC BY-SA 4.0</span>
+  </div>
+  <div id="loadProgress"><div id="loadBar"></div></div>
+  <div id="loadMsg"></div>
+  <button id="demoBtn" onclick="startDemo()">▶ Mode démo (étoiles brillantes seulement)</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<header>
+  <div>
+    <h1>CARTE CÉLESTE</h1>
+    <div class="subtitle" id="subtitle">Mode démo · chargez hyg.csv pour le catalogue complet</div>
+  </div>
+  <div class="stats">Étoiles visibles&nbsp;: <span id="visibleCount">—</span><br>Magnitude limite&nbsp;: <span id="magLimit">—</span></div>
+</header>
+
+<button id="importBtn" onclick="document.getElementById('loadScreen').style.display='flex'">📂 Charger catalogue</button>
+
+<div id="modeSwitcher">
+  <button class="mode-btn active" id="btnSphere"  onclick="setMode('sphere')">🌐 Sphérique</button>
+  <button class="mode-btn"        id="btnPlan"    onclick="setMode('planisphere')">🗺 Planisphère</button>
+  <button class="mode-btn"        id="btnMerc"    onclick="setMode('mercator')">📜 Mercator</button>
+</div>
+
+<!-- Info planisphère -->
+<div class="info-panel" id="planInfo">
+  <strong>PLANISPHÈRE CÉLESTE</strong>
+  <div style="margin-bottom:4px;">Projection azimutale équidistante</div>
+  <div class="pi-row"><span>Pôle :</span><span class="pi-val" id="pi-pole">Nord (δ=+90°)</span></div>
+  <div class="pi-row"><span>Rotation AD :</span><span class="pi-val" id="pi-rot">0 h</span></div>
+</div>
+
+<!-- Info mercator -->
+<div class="info-panel" id="mercInfo">
+  <strong>CARTE MERCATOR</strong>
+  <div style="margin-bottom:4px;">Projection cylindrique équirectangulaire</div>
+  <div class="pi-row"><span>Centre AD :</span><span class="pi-val" id="merc-ra">12 h</span></div>
+  <div class="pi-row"><span>Centre Déc :</span><span class="pi-val" id="merc-dec">0°</span></div>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip">
+  <div class="star-name" id="tt-name">—</div>
+  <div class="star-info">Magnitude&nbsp;: <span id="tt-mag">—</span></div>
+  <div class="star-info">A.D. (α)&nbsp;: <span id="tt-ra">—</span></div>
+  <div class="star-info">Déc. (δ)&nbsp;: <span id="tt-dec">—</span></div>
+  <div class="star-info">Distance&nbsp;: <span id="tt-dist">—</span></div>
+  <div class="star-info">Indice B‑V&nbsp;: <span id="tt-bv">—</span></div>
+  <div class="star-info" id="tt-hip-row" style="display:none">HIP&nbsp;: <span id="tt-hip">—</span></div>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="legend-title">Magnitude</div>
+  <div class="legend-row"><div class="legend-star" style="width:10px;height:10px;box-shadow:0 0 6px #fff;"></div><div class="legend-label">−1 (brillante)</div></div>
+  <div class="legend-row"><div class="legend-star" style="width:7px;height:7px;background:#ffe8b0;box-shadow:0 0 4px #ffe8b0"></div><div class="legend-label">1</div></div>
+  <div class="legend-row"><div class="legend-star" style="width:5px;height:5px;background:#d0e8ff;box-shadow:0 0 3px #d0e8ff"></div><div class="legend-label">3</div></div>
+  <div class="legend-row"><div class="legend-star" style="width:3px;height:3px;background:#8ab0d0"></div><div class="legend-label">5</div></div>
+  <div class="legend-row"><div class="legend-star" style="width:2px;height:2px;background:#4a6880"></div><div class="legend-label">7+</div></div>
+</div>
+
+<!-- Hint -->
+<div id="hint">
+  <div>🖱 <span>Glisser</span> pour tourner</div>
+  <div>🔍 <span>Molette</span> pour zoomer</div>
+  <div>☝ <span>Survoler</span> une étoile</div>
+</div>
+
+<!-- Controls -->
+<div id="controls">
+  <div class="controls-row">
+
+    <div class="control-group">
+      <div class="control-label">Magnitude limite</div>
+      <div class="slider-wrap">
+        <input type="range" id="magSlider" min="-2" max="9" step="0.1" value="6.5">
+        <div class="slider-val" id="magVal">6.5</div>
+      </div>
+      <div style="font-size:0.67rem;color:var(--muted);">Masquer au-delà de cette valeur</div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="control-group">
+      <div class="control-label">Zoom</div>
+      <div class="slider-wrap">
+        <input type="range" id="zoomSlider" min="0.3" max="6" step="0.05" value="1">
+        <div class="slider-val" id="zoomVal">1.00×</div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="check-group">
+      <label class="check-item"><input type="checkbox" id="chkConstLines" checked><div class="check-box"></div>Lignes constellations</label>
+      <label class="check-item"><input type="checkbox" id="chkConstNames" checked><div class="check-box"></div>Noms constellations</label>
+      <label class="check-item"><input type="checkbox" id="chkMilkyWay"   checked><div class="check-box"></div>Voie Lactée</label>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="check-group">
+      <label class="check-item"><input type="checkbox" id="chkStarColor" checked><div class="check-box"></div>Couleurs stellaires</label>
+      <label class="check-item"><input type="checkbox" id="chkGrid"       checked><div class="check-box"></div>Grille céleste</label>
+      <label class="check-item"><input type="checkbox" id="chkEcliptic"   checked><div class="check-box"></div>Écliptique</label>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="control-group">
+      <div class="control-label">Par tranche</div>
+      <label class="check-item" style="margin-top:2px;">
+        <input type="checkbox" id="chkMagFilter">
+        <div class="check-box"></div>Filtrer par magnitude
+      </label>
+      <div id="magFilterBtnWrap" style="display:none;margin-top:6px;">
+        <button class="fp-act-btn" style="width:100%;padding:5px 10px;" onclick="toggleMagFilter()">⚙ Configurer…</button>
+      </div>
+    </div>
+
+    <!-- Planisphere only -->
+    <div class="divider" id="planDiv" style="display:none"></div>
+    <div class="control-group" id="planCtrl" style="display:none">
+      <div class="control-label">Hémisphère</div>
+      <div style="display:flex;gap:6px;margin-top:2px;">
+        <button class="pole-btn active" id="btnNorth" onclick="setPole('north')">Nord</button>
+        <button class="pole-btn"        id="btnSouth" onclick="setPole('south')">Sud</button>
+      </div>
+      <div class="control-label" style="margin-top:8px;">Rotation (AD)</div>
+      <div class="slider-wrap">
+        <input type="range" id="planRotSlider" min="0" max="360" step="1" value="0">
+        <div class="slider-val" id="planRotVal">0°</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Mag filter panel -->
+<div id="magFilterPanel">
+  <div class="fp-title">Filtrer par tranche de magnitude<span id="fp-active-label">toutes visibles</span></div>
+  <div class="mag-bands" id="magBands"></div>
+  <div class="fp-actions">
+    <button class="fp-act-btn" onclick="magFilterAll(true)">Tout sélectionner</button>
+    <button class="fp-act-btn" onclick="magFilterAll(false)">Tout désélectionner</button>
+    <button class="fp-act-btn" onclick="magFilterReset()">Réinitialiser</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  CARTE CÉLESTE — Hipparcos/HYG  |  Sphère + Planisphère + Mercator
+// ═══════════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+let W, H, cx, cy;
+
+// ── Modes ──
+let mode = 'sphere'; // 'sphere' | 'planisphere' | 'mercator'
+
+// ── Sphere state ──
+let rotX = 0.3, rotY = 0.0, zoom = 1.0;
+
+// ── Planisphere state ──
+let planPole = 'north', planRot = 0;
+let planOffX = 0, planOffY = 0, planZoom = 1.0;
+
+// ── Mercator state ──
+let mercOffX = 0, mercOffY = 0, mercZoom = 1.0;
+
+// ── Drag ──
+let dragging = false, lastMX = 0, lastMY = 0;
+
+// ── Options ──
+let magLimit = 6.5;
+let showConstLines = true, showConstNames = true, showMilkyWay = true;
+let showStarColor  = true, showGrid = true, showEcliptic = true;
+
+let visibleProjected = [];
+
+// ── Resize ──
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cx = W/2; cy = H/2;
+  render();
+}
+window.addEventListener('resize', resize);
+
+// ═══════════════════════════════
+//  NOMS D'ÉTOILES (HIP → nom)
+// ═══════════════════════════════
+const STAR_NAMES = {
+  677:'Alpheratz',746:'Caph',765:'Algenib',2081:'Ankaa',3419:'Ankaa',
+  4436:'Schedar',5447:'Mirach',6686:'Achernar',7588:'Achernar',
+  8832:'Almaak',8886:'Achird',9884:'Hamal',10826:'Mira',11767:'Polaris',
+  13701:'Acamar',14135:'Zaurak',14576:'Algol',15863:'Mirfak',
+  17702:'Electra',17851:'Maia',18246:'Alcyone',18543:'Atlas',
+  21421:'Aldebaran',21594:'Ain',23015:"Kapteyn's Star",23875:'Cursa',
+  24436:'Rigel',24608:'Capella',25336:'Bellatrix',25428:'Elnath',
+  25930:'Mintaka',26207:'Nihal',26311:'Alnilam',26727:'Alnitak',
+  27366:'Saiph',27989:'Betelgeuse',28380:'Furud',29655:'Phact',
+  30438:'Canopus',31681:'Adhara',32349:'Sirius',33579:'Adhara',
+  34444:'Wezen',35264:'Muliphein',35550:'Gomeisa',36850:'Castor',
+  37279:'Procyon',37826:'Pollux',39429:'Naos',41037:'Regor',
+  42913:'Suhail',46390:'Alphard',49669:'Regulus',50099:'Adhafera',
+  50583:'Algieba',53910:'Merak',54061:'Dubhe',57632:'Denebola',
+  57757:'Zosma',58001:'Phecda',59774:'Megrez',60718:'Acrux',
+  61084:'Gacrux',62434:'Mimosa',62956:'Alioth',63608:'Vindemiatrix',
+  65378:'Mizar',65474:'Spica',66657:'Alcor',67301:'Alkaid',
+  67927:'Muphrid',68702:'Hadar',69673:'Arcturus',
+  71683:'Rigil Kentaurus',72607:'Nekkar',76267:'Alphecca',
+  77070:'Unukalhai',77952:'Dschubba',78401:'Acrab',
+  78820:'Zubenelgenubi',79593:'Zubeneschamali',80763:'Antares',
+  81266:'Rasalgethi',81377:'Rasalhague',83081:'Sabik',
+  84012:'Kaus Media',84143:'Kaus Australis',85927:'Shaula',
+  86032:'Atria',86228:'Eltanin',87833:'Rastaban',87937:"Barnard's Star",
+  90185:'Kaus Australis',91262:'Vega',92420:'Sheliak',93506:'Sulafat',
+  95947:'Tarazed',97649:'Altair',97804:'Alshain',99473:'Sadalsuud',
+  100451:'Sadalmelik',100751:'Peacock',102098:'Deneb',104987:'Enif',
+  106985:'Homam',107315:'Markab',109074:'Sadalsuud',109268:'Alnair',
+  113368:'Fomalhaut',113963:'Markab',
+};
+
+// ═══════════════════════════════
+//  DONNÉES ÉTOILES
+// ═══════════════════════════════
+let STARS = [];
+
+// Démo embarquée (~60 étoiles brillantes)
+function buildDemoStars() {
+  const D = [
+    [101.287,-16.716,-1.46,0.00,'Sirius',       32349,2.67],
+    [95.988, -52.696,-0.74,0.72,'Canopus',      30438,95.9],
+    [219.902,-60.835,-0.27,1.53,'Rigil Kentaurus',71683,1.34],
+    [213.915, 19.182,-0.05,1.23,'Arcturus',     69673,11.26],
+    [78.634,  -8.202, 0.18,-0.03,'Rigel',       24436,264.6],
+    [279.235, 38.784, 0.03, 0.00,'Vega',        91262,7.68],
+    [79.172,  45.998, 0.08, 0.08,'Capella',     24608,12.94],
+    [88.793,   7.407, 0.45, 1.50,'Betelgeuse',  27989,197.0],
+    [24.429, -57.237, 0.46,-0.16,'Achernar',    7588, 44.1],
+    [186.650,-60.373, 0.61,-0.23,'Hadar',       68702,161.0],
+    [297.696,  8.868, 0.77, 0.22,'Altair',      97649,5.13],
+    [68.980,  16.509, 0.87, 1.54,'Aldebaran',   21421,20.0],
+    [186.650,-63.100, 0.77,-0.24,'Acrux',       60718,98.3],
+    [310.358, 45.280, 1.25, 0.09,'Deneb',      102098,802.0],
+    [247.352,-26.432, 1.02, 1.83,'Antares',     80763,170.0],
+    [201.298,-11.161, 1.04,-0.23,'Spica',       65474,77.0],
+    [152.093, 11.967, 1.35, 0.25,'Regulus',     49669,23.8],
+    [116.329, 28.026, 1.14, 1.00,'Pollux',      37826,10.34],
+    [113.649, 31.888, 1.58, 0.03,'Castor',      36850,16.0],
+    [37.955,  89.264, 2.02, 1.07,'Polaris',     11767,132.0],
+    [330.949,-46.961, 1.16, 0.09,'Fomalhaut',  113368,7.69],
+    [108.918,  5.228, 0.34, 0.43,'Procyon',     37279,3.51],
+    [191.930,-59.688, 1.63,-0.13,'Gacrux',      61084,27.2],
+    [206.885, 49.313, 1.85, 0.22,'Alkaid',      67301,32.9],
+    [193.507, 55.960, 1.77, 0.02,'Alioth',      62956,24.9],
+    [165.932, 61.751, 1.79, 1.07,'Dubhe',       54061,37.8],
+    [177.258,-60.401, 1.25,-0.23,'Mimosa',      62434,85.0],
+    [141.897, -8.659, 2.00, 0.44,'Alphard',     46390,54.2],
+    [263.733,-52.104, 1.62,-0.22,'Shaula',      85927,112.0],
+    [183.856, 57.033, 2.37, 0.13,'Megrez',      59774,25.1],
+    [333.012,-29.622, 1.73, 0.07,'Alnair',     109268,31.0],
+    [346.190, 15.205, 2.49, 1.06,'Markab',     113963,42.9],
+    [264.330,-37.104, 1.85,-0.03,'Kaus Australis',90185,44.3],
+    [52.268,  49.861, 1.79, 0.48,'Mirfak',      15863,161.0],
+    [81.283,   6.350, 1.70,-0.19,'Alnilam',     26311,410.0],
+    [104.656,-28.972, 1.50,-0.21,'Adhara',      33579,130.0],
+    [219.896,-60.834,-0.01, 1.53,'Toliman',     71683,1.34],
+    [276.993,-25.421, 2.02, 0.06,'Nunki',       92855,61.5],
+    [337.208,-46.885, 1.94, 1.01,'Peacock',    100751,49.1],
+    [42.325,  23.462, 2.65, 1.15,'Hamal',       9884, 20.2],
+    [2.097,   29.090, 2.07, 0.07,'Alpheratz',   677,  30.0],
+    [10.127,  56.537, 2.28, 0.34,'Caph',        746,  16.8],
+    [5.479,  -29.624, 2.39, 1.09,'Ankaa',       2081, 23.2],
+    [50.689,  40.957, 2.07, 0.54,'Mirach',      5447, 60.0],
+    [102.083,-61.942, 1.94,-0.21,'Wezen',       34444,715.0],
+    [65.378,  28.026, 2.87, 1.52,'Alcyone',     18246,117.0],
+    [83.858,  -5.380, 0.36,-0.22,'Mintaka',     25930,380.0],
+    [219.90,  19.182, 0.04, 1.23,'Arcturus†',   69673,11.26],
+    [139.272,-59.510, 1.86,-0.11,'Avior',       41037,199.0],
+    [130.806,-54.709, 2.21,-0.20,'Regor',       39953,336.0],
+    [220.482,-47.388, 2.06, 1.51,'Menkent',     68933,18.3],
+    [272.145,-37.621, 2.70,-0.19,'Kaus Media',  89341,47.0],
+  ];
+  STARS = D.map(d => ({ra:d[0],dec:d[1],mag:d[2],bv:d[3],name:d[4],hip:d[5],dist:d[6]}))
+           .sort((a,b) => b.mag - a.mag);
+}
+buildDemoStars();
+
+// ═══════════════════════════════
+//  PARSEUR CSV HYG v3
+// ═══════════════════════════════
+function parseCSVLine(line) {
+  // Parseur CSV complet gérant les guillemets
+  const cols = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (inQ && line[i+1] === '"') { cur += '"'; i++; }
+      else inQ = !inQ;
+    } else if (c === ',' && !inQ) {
+      cols.push(cur); cur = '';
+    } else {
+      cur += c;
+    }
+  }
+  cols.push(cur);
+  return cols;
+}
+
+function parseHYG(csvText) {
+  const text = csvText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = text.split('\n');
+
+  // Nettoyer l'entête : retirer guillemets et espaces
+  const header = parseCSVLine(lines[0]).map(h => h.trim().replace(/^"|"$/g,'').toLowerCase());
+
+  function col(...names) {
+    for (const n of names) { const i = header.indexOf(n); if (i>=0) return i; }
+    return -1;
+  }
+
+  const iHip = col('hip');
+  const iRA  = col('ra');
+  const iDec = col('dec');
+  const iMag = col('mag');
+  const iCI  = col('ci');
+  const iProp= col('proper');
+  const iDist= col('dist');
+  const iBf  = col('bf');
+
+  if (iRA < 0 || iDec < 0 || iMag < 0)
+    throw new Error(`Colonnes ra/dec/mag introuvables dans : ${header.slice(0,12).join(', ')}`);
+
+  const stars = [];
+  for (let i = 1; i < lines.length; i++) {
+    const ln = lines[i];
+    if (!ln.trim()) continue;
+    const c = parseCSVLine(ln);
+
+    const mag = parseFloat(c[iMag]);
+    if (isNaN(mag)) continue;
+    const ra  = parseFloat(c[iRA]) * 15; // heures → degrés
+    const dec = parseFloat(c[iDec]);
+    if (isNaN(ra) || isNaN(dec)) continue;
+
+    const bv   = iCI   >= 0 ? parseFloat(c[iCI])   : NaN;
+    const dist = iDist >= 0 ? parseFloat(c[iDist]) : NaN;
+    const hip  = iHip  >= 0 ? parseInt(c[iHip])    : null;
+
+    let name = null;
+    if (iProp >= 0 && c[iProp] && c[iProp].trim()) name = c[iProp].trim();
+    if (!name && hip && STAR_NAMES[hip])            name = STAR_NAMES[hip];
+    if (!name && iBf >= 0 && c[iBf] && c[iBf].trim()) name = c[iBf].trim();
+
+    stars.push({
+      ra, dec, mag,
+      bv:   isNaN(bv)   ? 0.6 : bv,
+      dist: isNaN(dist)||dist<=0||dist>1e5 ? null : dist,
+      name: name||null,
+      hip:  hip&&hip>0 ? hip : null,
+    });
+  }
+  if (stars.length === 0)
+    throw new Error('Aucune étoile parsée. Vérifiez le format du fichier.');
+  return stars.sort((a,b) => b.mag - a.mag);
+}
+
+// ── Chargement fichier ──
+async function handleFileLoad(file) {
+  const ls  = document.getElementById('loadScreen');
+  const msg = document.getElementById('loadMsg');
+  const bar = document.getElementById('loadBar');
+  ls.style.display = 'flex';
+  msg.style.color  = '';
+  msg.textContent  = 'Lecture du fichier…';
+  bar.style.background = '';
+  bar.style.width  = '15%';
+
+  try {
+    const text = await new Promise((res,rej) => {
+      const r = new FileReader();
+      r.onload = e => res(e.target.result);
+      r.onerror = rej;
+      r.readAsText(file, 'UTF-8');
+    });
+
+    msg.textContent = `Fichier lu (${(text.length/1024/1024).toFixed(1)} Mo) — analyse…`;
+    bar.style.width = '40%';
+    await new Promise(r => setTimeout(r, 20));
+
+    const stars = parseHYG(text);
+    const named = stars.filter(s=>s.name).length;
+
+    bar.style.width = '100%';
+    msg.textContent = `✓ ${stars.length.toLocaleString('fr-FR')} étoiles · ${named.toLocaleString('fr-FR')} nommées`;
+
+    await new Promise(r => setTimeout(r, 800));
+
+    STARS = stars;
+    updateBandCounts();
+    ls.style.display = 'none';
+    document.getElementById('subtitle').textContent =
+      `HYG/Hipparcos · ${stars.length.toLocaleString('fr-FR')} étoiles · ${named.toLocaleString('fr-FR')} nommées`;
+    render();
+
+  } catch(err) {
+    console.error(err);
+    bar.style.width = '100%';
+    bar.style.background = '#8b2020';
+    msg.style.color = '#ff8080';
+    msg.textContent = '❌ ' + err.message;
+  }
+}
+
+const dropZone = document.getElementById('dropZone');
+const fileInput= document.getElementById('fileInput');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag');
+  if (e.dataTransfer.files[0]) handleFileLoad(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFileLoad(e.target.files[0]); });
+
+function startDemo() {
+  document.getElementById('loadScreen').style.display = 'none';
+  render();
+}
+
+// ═══════════════════════════════
+//  CONSTELLATIONS
+// ═══════════════════════════════
+const CONS = [
+  {name:'ORION',       cx:84,  cy:5,   lines:[[88.79,7.41],[84.05,-1.94],[78.63,-8.20],[81.28,-2.30],[84.05,-1.94],[88.79,7.41],[92.68,9.93],[90.59,13.18]]},
+  {name:'GDE OURSE',   cx:178, cy:55,  lines:[[165.93,61.75],[150.54,55.18],[154.27,53.69],[166.28,56.38],[176.52,53.69],[183.86,57.03],[193.51,55.96],[200.98,54.93]]},
+  {name:'CASSIOPÉE',   cx:14,  cy:60,  lines:[[2.29,59.15],[9.24,59.15],[14.18,56.54],[21.45,60.24],[28.60,63.67]]},
+  {name:'LION',        cx:160, cy:14,  lines:[[152.09,11.97],[158.14,14.57],[157.99,19.84],[154.17,23.77],[138.31,21.14],[152.09,11.97],[165.93,15.43],[177.67,14.53]]},
+  {name:'SCORPION',    cx:247, cy:-30, lines:[[247.35,-26.43],[240.08,-22.62],[244.93,-29.21],[247.35,-26.43],[253.08,-37.10],[263.40,-37.10],[264.86,-43.00],[263.61,-42.36]]},
+  {name:'CYGNE',       cx:307, cy:42,  lines:[[310.36,45.28],[305.56,40.26],[297.70,27.96],[296.24,35.08],[305.56,40.26],[316.66,38.05]]},
+  {name:'TAUREAU',     cx:67,  cy:19,  lines:[[68.98,16.51],[63.50,21.14],[56.87,24.11],[52.27,22.51],[63.50,21.14],[79.17,22.00]]},
+  {name:'GÉMEAUX',     cx:113, cy:30,  lines:[[116.33,28.03],[113.65,31.89],[108.20,33.96],[106.03,22.51],[113.65,31.89],[119.19,28.88]]},
+  {name:'VIERGE',      cx:202, cy:-5,  lines:[[201.30,-11.16],[191.57,-0.60],[177.67,-0.60],[191.57,5.97],[201.30,-11.16],[211.59,-9.38]]},
+  {name:'AIGLE',       cx:297, cy:8,   lines:[[297.70,8.87],[286.35,-0.82],[297.70,8.87],[300.66,13.86]]},
+  {name:'PERSÉE',      cx:52,  cy:49,  lines:[[52.27,49.86],[46.47,53.50],[42.67,55.90],[52.27,49.86],[58.17,40.01],[63.50,33.17]]},
+  {name:'BOUVIER',     cx:219, cy:25,  lines:[[219.90,19.18],[210.35,13.91],[219.90,19.18],[217.96,33.31],[226.02,40.39]]},
+  {name:'PÉGASE',      cx:346, cy:24,  lines:[[346.19,15.21],[322.16,6.20],[313.69,15.20],[326.76,10.13],[346.19,15.21],[344.41,15.21]]},
+  {name:'CENTAURE',    cx:211, cy:-55, lines:[[219.90,-60.83],[213.91,-60.83],[186.65,-63.10],[186.65,-60.37]]},
+  {name:'VERSEAU',     cx:335, cy:-13, lines:[[330.94,-9.50],[332.49,-5.57],[338.62,-1.38],[344.41,-0.08]]},
+];
+
+// ═══════════════════════════════
+//  UTILITAIRES
+// ═══════════════════════════════
+function bvToColor(bv, a=1) {
+  if (!showStarColor) return `rgba(220,230,255,${a})`;
+  let r,g,b;
+  if      (bv<-0.4){r=155;g=176;b=255;}
+  else if (bv< 0.0){const t=(bv+0.4)/0.4;r=Math.round(155+t*47);g=Math.round(176+t*39);b=255;}
+  else if (bv< 0.5){const t=bv/0.5;r=Math.round(202+t*53);g=Math.round(215+t*29);b=Math.round(255-t*26);}
+  else if (bv< 1.0){const t=(bv-0.5)/0.5;r=255;g=Math.round(244-t*34);b=Math.round(229-t*68);}
+  else if (bv< 1.5){const t=(bv-1.0)/0.5;r=255;g=Math.round(210-t*50);b=Math.round(161-t*81);}
+  else             {r=255;g=130;b=60;}
+  return `rgba(${r},${g},${b},${a})`;
+}
+function magToR(mag, zf=1) {
+  return Math.max(0.4, Math.pow(Math.max(0,6.5-mag),0.72)*0.9*Math.sqrt(zf));
+}
+function sldBg(el, lo, hi) {
+  el.style.setProperty('--pct', ((el.value-lo)/(hi-lo)*100)+'%');
+}
+
+// ═══════════════════════════════
+//  PROJECTIONS
+// ═══════════════════════════════
+function sphereXYZ(ra, dec) {
+  const r=ra*Math.PI/180, d=dec*Math.PI/180;
+  let x=Math.cos(d)*Math.cos(r), y=Math.cos(d)*Math.sin(r), z=Math.sin(d);
+  let x1= x*Math.cos(rotY)+y*Math.sin(rotY), y1=-x*Math.sin(rotY)+y*Math.cos(rotY);
+  let y2= y1*Math.cos(rotX)-z*Math.sin(rotX), z2= y1*Math.sin(rotX)+z*Math.cos(rotX);
+  return {x:x1, y:y2, z:z2};
+}
+function spherePrj(x,y,z) {
+  const f=zoom*Math.min(W,H)*0.42;
+  return {sx:cx+x/(1+z*0.3)*f, sy:cy-y/(1+z*0.3)*f, visible:z>-0.8};
+}
+
+function planPrj(ra_deg, dec_deg) {
+  const ra=ra_deg*Math.PI/180, dec=dec_deg*Math.PI/180, rot=planRot*Math.PI/180;
+  const pd=(planPole==='north')?Math.PI/2:-Math.PI/2;
+  const cosD=Math.sin(pd)*Math.sin(dec)+Math.cos(pd)*Math.cos(dec)*Math.cos(ra);
+  const angD=Math.acos(Math.max(-1,Math.min(1,cosD)));
+  const R=Math.min(W,H)*0.43*planZoom;
+  const rr=angD/Math.PI*R*2;
+  const num=Math.cos(dec)*Math.sin(ra);
+  const den=(planPole==='north')
+    ? (Math.cos(dec)*Math.cos(ra)*Math.sin(pd)-Math.sin(dec)*Math.cos(pd))
+    :-(Math.cos(dec)*Math.cos(ra)*Math.sin(pd)-Math.sin(dec)*Math.cos(pd));
+  let pa=Math.atan2(num,den)-rot;
+  if(planPole==='south') pa=-pa;
+  const sx=cx+planOffX+rr*Math.sin(pa), sy=cy+planOffY-rr*Math.cos(pa);
+  return {sx, sy, visible:Math.hypot(sx-cx-planOffX,sy-cy-planOffY)<R+2, z:1};
+}
+
+function mercPrj(ra_deg, dec_deg) {
+  const scX=W*mercZoom/360, scY=H*mercZoom/180;
+  let dRA=((ra_deg-180)+180+360)%360-180;
+  const sx=cx+mercOffX+dRA*scX, sy=cy+mercOffY-dec_deg*scY;
+  return {sx, sy, visible:sx>-80&&sx<W+80&&sy>-80&&sy<H+80, z:1};
+}
+
+function project(ra, dec) {
+  if (mode==='sphere') { const {x,y,z}=sphereXYZ(ra,dec); return {...spherePrj(x,y,z),z}; }
+  if (mode==='mercator') return mercPrj(ra,dec);
+  return planPrj(ra,dec);
+}
+
+// ── Galactic → Equatorial ──
+function gal2eq(lDeg, bDeg) {
+  const l=lDeg*Math.PI/180, b=bDeg*Math.PI/180;
+  const ngpD=27.128*Math.PI/180, ngpR=192.859*Math.PI/180, l0=122.932*Math.PI/180;
+  const sinD=Math.sin(b)*Math.sin(ngpD)+Math.cos(b)*Math.cos(ngpD)*Math.cos(l-l0);
+  const dec=Math.asin(Math.max(-1,Math.min(1,sinD)));
+  const ra=ngpR+Math.atan2(Math.cos(b)*Math.sin(l-l0),
+    Math.cos(b)*Math.cos(ngpD)*Math.cos(l-l0)-Math.sin(b)*Math.sin(ngpD)*(-1));
+  return {ra:(ra*180/Math.PI+360)%360, dec:dec*180/Math.PI};
+}
+
+// ═══════════════════════════════
+//  DRAW FUNCTIONS
+// ═══════════════════════════════
+function isOk(p) {
+  if (mode==='sphere') return p.visible && p.z > 0;
+  return p.visible;
+}
+
+function drawBg() {
+  const g=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*0.75);
+  g.addColorStop(0,'#050e1f'); g.addColorStop(0.6,'#020813'); g.addColorStop(1,'#010610');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+}
+
+function drawMilkyWay() {
+  if (!showMilkyWay) return;
+  const zf=mode==='sphere'?zoom:mode==='mercator'?mercZoom:planZoom;
+  ctx.save();
+  const ws=[28,16,9,4], as=[0.015,0.026,0.04,0.062];
+  for (let w=0;w<4;w++) {
+    ctx.beginPath(); let first=true;
+    for (let l=0;l<=362;l+=2) {
+      const {ra,dec}=gal2eq(l,0);
+      const p=project(ra,dec);
+      if (isOk(p)){first?ctx.moveTo(p.sx,p.sy):ctx.lineTo(p.sx,p.sy);first=false;}
+      else first=true;
+    }
+    ctx.strokeStyle=`rgba(180,200,255,${as[w]})`;
+    ctx.lineWidth=ws[w]*zf*0.8; ctx.lineCap='round'; ctx.lineJoin='round';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawGrid() {
+  if (!showGrid) return;
+  ctx.save(); ctx.strokeStyle='rgba(55,115,175,0.18)'; ctx.lineWidth=0.5;
+  for (let dec=-80;dec<=80;dec+=20) {
+    ctx.beginPath(); let first=true;
+    for (let ra=0;ra<=362;ra+=3) {
+      const p=project(ra,dec);
+      if (isOk(p)){first?ctx.moveTo(p.sx,p.sy):ctx.lineTo(p.sx,p.sy);first=false;} else first=true;
+    }
+    ctx.stroke();
+    if (mode==='planisphere') {
+      const p=planPrj((planRot+90)%360,dec);
+      if (p.visible){ctx.font='8px Cinzel,serif';ctx.fillStyle='rgba(55,115,175,0.4)';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(dec+'°',p.sx+3,p.sy);}
+    }
+  }
+  for (let ra=0;ra<360;ra+=30) {
+    ctx.beginPath(); let first=true;
+    for (let dec=-90;dec<=90;dec+=3) {
+      const p=project(ra,dec);
+      if (isOk(p)){first?ctx.moveTo(p.sx,p.sy):ctx.lineTo(p.sx,p.sy);first=false;} else first=true;
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawEcliptic() {
+  if (!showEcliptic) return;
+  const eps=23.4393*Math.PI/180;
+  ctx.save(); ctx.setLineDash([4,6]); ctx.strokeStyle='rgba(255,200,80,0.28)'; ctx.lineWidth=1;
+  ctx.beginPath(); let first=true;
+  for (let lon=0;lon<=362;lon+=2) {
+    const lr=lon*Math.PI/180;
+    const ra=(Math.atan2(Math.sin(lr)*Math.cos(eps),Math.cos(lr))*180/Math.PI+360)%360;
+    const dec=Math.asin(Math.sin(eps)*Math.sin(lr))*180/Math.PI;
+    const p=project(ra,dec);
+    if (isOk(p)){first?ctx.moveTo(p.sx,p.sy):ctx.lineTo(p.sx,p.sy);first=false;} else first=true;
+  }
+  ctx.stroke(); ctx.restore();
+}
+
+function drawConstellations() {
+  if (!showConstLines && !showConstNames) return;
+  const zf=mode==='sphere'?zoom:mode==='mercator'?mercZoom:planZoom;
+  ctx.save();
+  for (const c of CONS) {
+    if (showConstLines) {
+      ctx.strokeStyle='rgba(100,155,215,0.2)'; ctx.lineWidth=0.7; ctx.setLineDash([3,5]);
+      ctx.beginPath(); let first=true;
+      for (const [ra,dec] of c.lines) {
+        const p=project(ra,dec);
+        if (isOk(p)){first?ctx.moveTo(p.sx,p.sy):ctx.lineTo(p.sx,p.sy);first=false;} else first=true;
+      }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (showConstNames) {
+      const p=project(c.cx,c.cy);
+      if (isOk(p)){
+        ctx.font=`${Math.max(9,10*zf)}px Cinzel,serif`;
+        ctx.fillStyle='rgba(100,155,215,0.35)'; ctx.textAlign='center';
+        ctx.fillText(c.name,p.sx,p.sy);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawPlanBorder() {
+  const R=Math.min(W,H)*0.43*planZoom;
+  const px=cx+planOffX, py=cy+planOffY;
+  ctx.save();
+  const grd=ctx.createRadialGradient(px,py,R*0.9,px,py,R*1.1);
+  grd.addColorStop(0,'rgba(79,195,247,0.10)'); grd.addColorStop(1,'transparent');
+  ctx.beginPath(); ctx.arc(px,py,R*1.1,0,Math.PI*2); ctx.fillStyle=grd; ctx.fill();
+  ctx.beginPath(); ctx.arc(px,py,R,0,Math.PI*2);
+  ctx.strokeStyle='rgba(79,195,247,0.4)'; ctx.lineWidth=1.5; ctx.stroke();
+  const months=['0h','2h','4h','6h','8h','10h','12h','14h','16h','18h','20h','22h'];
+  ctx.font='9px Cinzel,serif'; ctx.fillStyle='rgba(200,169,110,0.55)';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  for (let i=0;i<12;i++) {
+    const pa=(planPole==='north'?1:-1)*(i*30*Math.PI/180-planRot*Math.PI/180);
+    const ang=-Math.PI/2+pa;
+    ctx.fillText(months[i],px+(R+18)*Math.cos(ang),py+(R+18)*Math.sin(ang));
+  }
+  ctx.font='11px Cinzel,serif'; ctx.fillStyle='rgba(200,169,110,0.65)';
+  ctx.fillText(planPole==='north'?'♦ P. Nord':'♦ P. Sud',px,py);
+  ctx.restore();
+}
+
+function drawMercFrame() {
+  const scX=W*mercZoom/360, scY=H*mercZoom/180;
+  ctx.save();
+  ctx.font='10px Cinzel,serif'; ctx.textAlign='center';
+  for (let ra=0;ra<=360;ra+=30) {
+    let dRA=((ra-180)+180+360)%360-180;
+    const sx=cx+mercOffX+dRA*scX;
+    if (sx<10||sx>W-10) continue;
+    const lbl=(ra/15)+'h';
+    ctx.strokeStyle='rgba(200,169,110,0.07)'; ctx.lineWidth=0.5;
+    ctx.beginPath(); ctx.moveTo(sx,0); ctx.lineTo(sx,H); ctx.stroke();
+    ctx.strokeStyle='rgba(200,169,110,0.3)'; ctx.lineWidth=0.7;
+    ctx.beginPath(); ctx.moveTo(sx,0); ctx.lineTo(sx,6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx,H); ctx.lineTo(sx,H-6); ctx.stroke();
+    ctx.fillStyle='rgba(200,169,110,0.6)';
+    ctx.fillText(lbl,sx,18); ctx.fillText(lbl,sx,H-7);
+  }
+  ctx.textAlign='right';
+  for (let dec=-80;dec<=80;dec+=20) {
+    const sy=cy+mercOffY-dec*scY;
+    if (sy<10||sy>H-10) continue;
+    const lbl=(dec>=0?'+':'')+dec+'°';
+    ctx.strokeStyle='rgba(100,160,220,0.07)'; ctx.lineWidth=0.5;
+    ctx.beginPath(); ctx.moveTo(0,sy); ctx.lineTo(W,sy); ctx.stroke();
+    ctx.strokeStyle='rgba(100,160,220,0.3)'; ctx.lineWidth=0.7;
+    ctx.beginPath(); ctx.moveTo(0,sy); ctx.lineTo(6,sy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W,sy); ctx.lineTo(W-6,sy); ctx.stroke();
+    ctx.fillStyle='rgba(100,160,220,0.55)';
+    ctx.fillText(lbl,44,sy+4);
+    ctx.textAlign='left'; ctx.fillText(lbl,W-44,sy+4); ctx.textAlign='right';
+  }
+  const syEq=cy+mercOffY;
+  if (syEq>0&&syEq<H) {
+    ctx.strokeStyle='rgba(100,160,220,0.22)'; ctx.lineWidth=1; ctx.setLineDash([6,4]);
+    ctx.beginPath(); ctx.moveTo(0,syEq); ctx.lineTo(W,syEq); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='rgba(100,160,220,0.45)'; ctx.textAlign='left'; ctx.font='9px Cinzel,serif';
+    ctx.fillText('équateur céleste',6,syEq-4);
+  }
+  ctx.restore();
+}
+
+function drawStars() {
+  visibleProjected = [];
+  let count = 0;
+  const zf=mode==='sphere'?zoom:mode==='mercator'?mercZoom:planZoom;
+  for (const s of STARS) {
+    if (s.mag > magLimit) continue;
+    if (!isMagVisible(s.mag)) continue;
+    const p=project(s.ra, s.dec);
+    if (!isOk(p)) continue;
+    if (p.sx<-30||p.sx>W+30||p.sy<-30||p.sy>H+30) continue;
+    count++;
+    const {sx,sy}=p;
+    const r=magToR(s.mag,zf);
+    if (s.mag<2.5) {
+      const gr=ctx.createRadialGradient(sx,sy,0,sx,sy,r*4.5);
+      gr.addColorStop(0,bvToColor(s.bv??0.6,0.32)); gr.addColorStop(1,'transparent');
+      ctx.beginPath(); ctx.arc(sx,sy,r*4.5,0,Math.PI*2); ctx.fillStyle=gr; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(sx,sy,r,0,Math.PI*2); ctx.fillStyle=bvToColor(s.bv??0.6); ctx.fill();
+    if (r>2) {
+      ctx.beginPath(); ctx.arc(sx-r*0.25,sy-r*0.25,r*0.38,0,Math.PI*2);
+      ctx.fillStyle='rgba(255,255,255,0.65)'; ctx.fill();
+    }
+    if (s.mag<1&&zf>0.5) {
+      const sp=r*8; ctx.save(); ctx.strokeStyle=bvToColor(s.bv??0,0.2); ctx.lineWidth=0.6;
+      for (let a=0;a<4;a++) {
+        const ang=a*Math.PI/4;
+        ctx.beginPath(); ctx.moveTo(sx+Math.cos(ang)*r,sy+Math.sin(ang)*r); ctx.lineTo(sx+Math.cos(ang)*sp,sy+Math.sin(ang)*sp); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx-Math.cos(ang)*r,sy-Math.sin(ang)*r); ctx.lineTo(sx-Math.cos(ang)*sp,sy-Math.sin(ang)*sp); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (s.name&&s.mag<3.5&&zf>0.6) {
+      ctx.font=`${Math.max(9,10*zf)}px Crimson Text,serif`;
+      ctx.fillStyle='rgba(180,210,255,0.72)'; ctx.textAlign='left';
+      ctx.fillText(s.name,sx+r+4,sy-r);
+    }
+    visibleProjected.push({star:s,sx,sy,r});
+  }
+  document.getElementById('visibleCount').textContent=count.toLocaleString('fr-FR');
+  document.getElementById('magLimit').textContent=magLimit.toFixed(1);
+}
+
+function render() {
+  ctx.clearRect(0,0,W,H); drawBg();
+  if (mode==='planisphere') {
+    const R=Math.min(W,H)*0.43*planZoom;
+    ctx.save(); ctx.beginPath(); ctx.arc(cx+planOffX,cy+planOffY,R,0,Math.PI*2); ctx.clip();
+    drawMilkyWay(); drawGrid(); drawEcliptic(); drawConstellations(); drawStars();
+    ctx.restore(); drawPlanBorder();
+  } else if (mode==='mercator') {
+    drawMilkyWay(); drawGrid(); drawEcliptic(); drawConstellations(); drawStars(); drawMercFrame();
+  } else {
+    drawMilkyWay(); drawGrid(); drawEcliptic(); drawConstellations(); drawStars();
+  }
+}
+
+// ═══════════════════════════════
+//  ÉVÉNEMENTS SOURIS / TOUCH
+// ═══════════════════════════════
+window.addEventListener('mousedown', e => {
+  if (e.target!==canvas) return;
+  dragging=true; lastMX=e.clientX; lastMY=e.clientY;
+  canvas.style.cursor='grabbing';
+});
+window.addEventListener('mouseup', () => { dragging=false; canvas.style.cursor='crosshair'; });
+
+window.addEventListener('mousemove', e => {
+  if (dragging) {
+    const dx=e.clientX-lastMX, dy=e.clientY-lastMY;
+    if      (mode==='sphere')   { rotY+=dx*0.004/zoom; rotX-=dy*0.004/zoom; rotX=Math.max(-Math.PI/2,Math.min(Math.PI/2,rotX)); }
+    else if (mode==='mercator') { mercOffX+=dx; mercOffY+=dy; updateMercInfo(); }
+    else                        { planOffX+=dx; planOffY+=dy; }
+    lastMX=e.clientX; lastMY=e.clientY; render(); return;
+  }
+  // Hover
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+  let found=null, best=14;
+  for (const p of visibleProjected) {
+    const d=Math.hypot(p.sx-mx,p.sy-my);
+    if (d<Math.max(p.r+5,9)&&d<best){best=d;found=p;}
+  }
+  const tt=document.getElementById('tooltip');
+  if (found) {
+    const s=found.star;
+    document.getElementById('tt-name').textContent = s.name||`HIP ${s.hip||'—'}`;
+    document.getElementById('tt-mag').textContent  = s.mag.toFixed(2);
+    document.getElementById('tt-ra').textContent   = `${(s.ra/15).toFixed(3)} h`;
+    document.getElementById('tt-dec').textContent  = `${s.dec.toFixed(3)}°`;
+    if (s.dist&&s.dist>0) {
+      document.getElementById('tt-dist').textContent = `${s.dist.toFixed(1)} pc · ${(s.dist*3.26156).toFixed(1)} al`;
+    } else {
+      document.getElementById('tt-dist').textContent = '—';
+    }
+    document.getElementById('tt-bv').textContent = s.bv!=null?s.bv.toFixed(2):'—';
+    if (s.hip) {
+      document.getElementById('tt-hip').textContent='HIP '+s.hip;
+      document.getElementById('tt-hip-row').style.display='block';
+    } else {
+      document.getElementById('tt-hip-row').style.display='none';
+    }
+    tt.style.display='block';
+    tt.style.left=Math.min(e.clientX+14,W-230)+'px';
+    tt.style.top =Math.min(e.clientY-10,H-160)+'px';
+    canvas.style.cursor='pointer';
+  } else {
+    tt.style.display='none';
+    if (!dragging) canvas.style.cursor='crosshair';
+  }
+});
+
+window.addEventListener('wheel', e => {
+  e.preventDefault();
+  const f=e.deltaY>0?0.92:1.09;
+  if (mode==='sphere') {
+    zoom*=f; zoom=Math.max(0.3,Math.min(8,zoom));
+    document.getElementById('zoomSlider').value=Math.min(zoom,6);
+    document.getElementById('zoomVal').textContent=zoom.toFixed(2)+'×';
+    sldBg(document.getElementById('zoomSlider'),0.3,6);
+  } else if (mode==='mercator') {
+    const rect=canvas.getBoundingClientRect();
+    const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    const oz=mercZoom; mercZoom*=f; mercZoom=Math.max(0.4,Math.min(20,mercZoom));
+    const zr=mercZoom/oz;
+    mercOffX=(mercOffX-(mx-cx))*zr+(mx-cx);
+    mercOffY=(mercOffY-(my-cy))*zr+(my-cy);
+    document.getElementById('zoomSlider').value=Math.min(mercZoom,6);
+    document.getElementById('zoomVal').textContent=mercZoom.toFixed(2)+'×';
+    sldBg(document.getElementById('zoomSlider'),0.3,6);
+    updateMercInfo();
+  } else {
+    planZoom*=f; planZoom=Math.max(0.3,Math.min(5,planZoom));
+    document.getElementById('zoomSlider').value=Math.min(planZoom,6);
+    document.getElementById('zoomVal').textContent=planZoom.toFixed(2)+'×';
+    sldBg(document.getElementById('zoomSlider'),0.3,6);
+  }
+  render();
+},{passive:false});
+
+let ltd=0;
+canvas.addEventListener('touchstart',e=>{
+  if(e.touches.length===1){dragging=true;lastMX=e.touches[0].clientX;lastMY=e.touches[0].clientY;}
+  if(e.touches.length===2) ltd=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  e.preventDefault();},{passive:false});
+canvas.addEventListener('touchmove',e=>{
+  if(e.touches.length===1&&dragging){
+    const dx=e.touches[0].clientX-lastMX,dy=e.touches[0].clientY-lastMY;
+    if(mode==='sphere'){rotY+=dx*0.005;rotX-=dy*0.005;rotX=Math.max(-Math.PI/2,Math.min(Math.PI/2,rotX));}
+    else if(mode==='mercator'){mercOffX+=dx;mercOffY+=dy;updateMercInfo();}
+    else{planOffX+=dx;planOffY+=dy;}
+    lastMX=e.touches[0].clientX;lastMY=e.touches[0].clientY;render();
+  }
+  if(e.touches.length===2){
+    const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+    const f=d/ltd;
+    if(mode==='sphere'){zoom*=f;zoom=Math.max(0.3,Math.min(8,zoom));}
+    else if(mode==='mercator'){mercZoom*=f;mercZoom=Math.max(0.4,Math.min(20,mercZoom));mercOffX*=f;mercOffY*=f;updateMercInfo();}
+    else{planZoom*=f;planZoom=Math.max(0.3,Math.min(5,planZoom));}
+    ltd=d;render();
+  }
+  e.preventDefault();},{passive:false});
+canvas.addEventListener('touchend',()=>dragging=false);
+
+// ═══════════════════════════════
+//  MODES & CONTROLES
+// ═══════════════════════════════
+function setMode(m) {
+  mode=m;
+  ['sphere','planisphere','mercator'].forEach(id=>{
+    document.getElementById('btn'+id.charAt(0).toUpperCase()+id.slice(1))?.classList.toggle('active',m===id);
+  });
+  document.getElementById('btnSphere').classList.toggle('active',m==='sphere');
+  document.getElementById('btnPlan').classList.toggle('active',m==='planisphere');
+  document.getElementById('btnMerc').classList.toggle('active',m==='mercator');
+  document.getElementById('planInfo').classList.toggle('visible',m==='planisphere');
+  document.getElementById('mercInfo').classList.toggle('visible',m==='mercator');
+  document.getElementById('planDiv').style.display=m==='planisphere'?'':'none';
+  document.getElementById('planCtrl').style.display=m==='planisphere'?'':'none';
+  const hints={
+    sphere:      '<div>🖱 <span>Glisser</span> pour tourner</div><div>🔍 <span>Molette</span> pour zoomer</div><div>☝ <span>Survoler</span> une étoile</div>',
+    planisphere: '<div>🖱 <span>Glisser</span> pour déplacer</div><div>🔍 <span>Molette</span> pour zoomer</div><div>☝ <span>Survoler</span> une étoile</div>',
+    mercator:    '<div>🖱 <span>Glisser</span> pour déplacer</div><div>🔍 <span>Molette</span> pour zoomer</div><div>☝ <span>Survoler</span> une étoile</div>',
+  };
+  document.getElementById('hint').innerHTML=hints[m];
+  if(m==='planisphere'){planOffX=0;planOffY=0;updatePlanInfo();}
+  if(m==='mercator'){mercOffX=0;mercOffY=0;mercZoom=1;updateMercInfo();}
+  const zv=m==='sphere'?zoom:m==='mercator'?mercZoom:planZoom;
+  document.getElementById('zoomSlider').value=Math.min(zv,6);
+  document.getElementById('zoomVal').textContent=zv.toFixed(2)+'×';
+  sldBg(document.getElementById('zoomSlider'),0.3,6);
+  render();
+}
+
+function setPole(p) {
+  planPole=p;
+  document.getElementById('btnNorth').classList.toggle('active',p==='north');
+  document.getElementById('btnSouth').classList.toggle('active',p==='south');
+  updatePlanInfo(); render();
+}
+
+function updatePlanInfo() {
+  document.getElementById('pi-pole').textContent=planPole==='north'?'Nord (δ=+90°)':'Sud (δ=−90°)';
+  document.getElementById('pi-rot').textContent=(planRot/15).toFixed(1)+' h';
+}
+
+function updateMercInfo() {
+  const scX=W*mercZoom/360, scY=H*mercZoom/180;
+  const ra=((180-mercOffX/scX)%360+360)%360;
+  const dec=Math.max(-90,Math.min(90,-mercOffY/scY));
+  document.getElementById('merc-ra').textContent=(ra/15).toFixed(2)+' h';
+  document.getElementById('merc-dec').textContent=(dec>=0?'+':'')+dec.toFixed(1)+'°';
+}
+
+// ── Sliders ──
+const magSld=document.getElementById('magSlider');
+magSld.addEventListener('input',()=>{magLimit=+magSld.value;document.getElementById('magVal').textContent=(+magSld.value).toFixed(1);sldBg(magSld,-2,9);updateBandCounts();render();});
+sldBg(magSld,-2,9);
+
+const zoomSld=document.getElementById('zoomSlider');
+zoomSld.addEventListener('input',()=>{
+  const v=+zoomSld.value;
+  if(mode==='sphere')zoom=v;else if(mode==='mercator')mercZoom=v;else planZoom=v;
+  document.getElementById('zoomVal').textContent=v.toFixed(2)+'×';
+  sldBg(zoomSld,0.3,6);render();
+});
+sldBg(zoomSld,0.3,6);
+
+const planRotSld=document.getElementById('planRotSlider');
+planRotSld.addEventListener('input',()=>{planRot=+planRotSld.value;document.getElementById('planRotVal').textContent=planRot+'°';sldBg(planRotSld,0,360);updatePlanInfo();render();});
+sldBg(planRotSld,0,360);
+
+document.getElementById('chkConstLines').addEventListener('change',e=>{showConstLines=e.target.checked;render();});
+document.getElementById('chkConstNames').addEventListener('change',e=>{showConstNames=e.target.checked;render();});
+document.getElementById('chkMilkyWay').addEventListener('change',e=>{showMilkyWay=e.target.checked;render();});
+document.getElementById('chkStarColor').addEventListener('change',e=>{showStarColor=e.target.checked;render();});
+document.getElementById('chkGrid').addEventListener('change',e=>{showGrid=e.target.checked;render();});
+document.getElementById('chkEcliptic').addEventListener('change',e=>{showEcliptic=e.target.checked;render();});
+
+// ═══════════════════════════════
+//  FILTRE PAR TRANCHE DE MAGNITUDE
+// ═══════════════════════════════
+const MAG_BANDS = [
+  {lo:-2,hi:0, label:'−2 à 0  (très brillantes)',sz:10,col:'#ffffff',glow:'0 0 8px #fff'},
+  {lo: 0,hi:1, label:' 0 à 1  (brillantes)',     sz:8, col:'#ffe8d0',glow:'0 0 6px #ffe0b0'},
+  {lo: 1,hi:2, label:' 1 à 2  (très visibles)',  sz:6, col:'#ffd890',glow:'0 0 4px #ffd070'},
+  {lo: 2,hi:3, label:' 2 à 3  (visibles)',       sz:5, col:'#d8e8ff',glow:'0 0 3px #c0d8ff'},
+  {lo: 3,hi:4, label:' 3 à 4  (modérées)',       sz:4, col:'#a8c4e0',glow:''},
+  {lo: 4,hi:5, label:' 4 à 5  (faibles)',        sz:3, col:'#8ab0d0',glow:''},
+  {lo: 5,hi:6, label:' 5 à 6  (très faibles)',   sz:2, col:'#6a90b0',glow:''},
+  {lo: 6,hi:9, label:' 6+     (limites)',        sz:2, col:'#4a6880',glow:''},
+];
+
+let magFilterActive = false;
+let activeBands = new Set(MAG_BANDS.map((_,i)=>i));
+
+function isMagVisible(mag) {
+  if (!magFilterActive) return true;
+  for (const i of activeBands) { const b=MAG_BANDS[i]; if(mag>=b.lo&&mag<b.hi) return true; }
+  return false;
+}
+
+function buildMagBandsUI() {
+  const c=document.getElementById('magBands'); c.innerHTML='';
+  MAG_BANDS.forEach((band,i)=>{
+    const lbl=document.createElement('label');
+    lbl.className='mag-band'; lbl.setAttribute('data-band',i);
+    const ss=band.glow?`width:${band.sz}px;height:${band.sz}px;background:${band.col};box-shadow:${band.glow};`:`width:${band.sz}px;height:${band.sz}px;background:${band.col};`;
+    lbl.innerHTML=`<input type="checkbox" id="mb_${i}" ${activeBands.has(i)?'checked':''}><div class="mchk"></div><div class="band-star" style="${ss}"></div><div class="band-label">${band.label}</div><div class="band-count" id="bc_${i}">—</div>`;
+    lbl.querySelector('input').addEventListener('change',e=>{if(e.target.checked)activeBands.add(i);else activeBands.delete(i);updateFpLabel();render();});
+    c.appendChild(lbl);
+  });
+  updateBandCounts();
+}
+
+function updateBandCounts() {
+  MAG_BANDS.forEach((b,i)=>{
+    const el=document.getElementById('bc_'+i);
+    if(el) el.textContent=STARS.filter(s=>s.mag>=b.lo&&s.mag<b.hi&&s.mag<=magLimit).length.toLocaleString('fr-FR');
+  });
+}
+
+function updateFpLabel() {
+  const el=document.getElementById('fp-active-label');
+  if(!el) return;
+  el.textContent=activeBands.size===MAG_BANDS.length?'toutes visibles':activeBands.size===0?'aucune':`${activeBands.size}/${MAG_BANDS.length} tranches`;
+}
+
+let magFilterPanelOpen=false;
+function toggleMagFilter() {
+  magFilterPanelOpen=!magFilterPanelOpen;
+  document.getElementById('magFilterPanel').style.display=magFilterPanelOpen?'block':'none';
+  if(magFilterPanelOpen) updateBandCounts();
+}
+
+function magFilterAll(s) {
+  MAG_BANDS.forEach((_,i)=>{const cb=document.getElementById('mb_'+i);if(cb)cb.checked=s;if(s)activeBands.add(i);else activeBands.delete(i);});
+  updateFpLabel(); render();
+}
+function magFilterReset() {
+  activeBands=new Set(MAG_BANDS.map((_,i)=>i));
+  MAG_BANDS.forEach((_,i)=>{const cb=document.getElementById('mb_'+i);if(cb)cb.checked=true;});
+  updateFpLabel(); render();
+}
+
+document.getElementById('chkMagFilter').addEventListener('change',e=>{
+  magFilterActive=e.target.checked;
+  document.getElementById('magFilterBtnWrap').style.display=magFilterActive?'block':'none';
+  if(!magFilterActive&&magFilterPanelOpen)toggleMagFilter();
+  render();
+});
+document.addEventListener('click',e=>{
+  const panel=document.getElementById('magFilterPanel');
+  const wrap=document.getElementById('magFilterBtnWrap');
+  if(magFilterPanelOpen&&!panel.contains(e.target)&&!wrap.contains(e.target)){
+    magFilterPanelOpen=false; panel.style.display='none';
+  }
+});
+
+buildMagBandsUI();
+
+// ── Init ──
+resize();
+</script>
+</body>
+</html>
